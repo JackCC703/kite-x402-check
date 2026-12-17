@@ -1,0 +1,19 @@
+{
+  "mode": "unsigned loopback probe; no payment",
+  "http_statuses": {
+    "discovery": 200,
+    "challenge": 402
+  },
+  "verified_fields": [
+    "version",
+    "network",
+    "scheme",
+    "asset",
+    "pay_to",
+    "amount"
+  ],
+  "network": "eip155:2368",
+  "asset_symbol_from_discovery": "pieUSD",
+  "amount_atomic": "1000000000000000",
+  "amount_token_units": "0.001"
+}

@@ -1,2 +1,42 @@
-# kite-x402-check
-Read-only regression checks for Kite x402 discovery and challenge consistency.
+# Kite x402 Check
+
+为接入 Kite 生态的开发者做一个 x402 支付流程回归工具。第一版只在本机模拟，不连接钱包，不签名，不广播交易，没有真实支付或测试网集成。示例收款与代币地址都是占位符。
+
+## 运行
+
+Python 3.10+，无需安装第三方包。从本目录运行：
+
+```sh
+python3 x402_check.py demo
+python3 -m unittest -v
+```
+
+演示请求同一个本地付费接口三次：无凭证返回 `402`；模拟凭证不匹配仍返回 `402`；本地模拟凭证正确后返回 `200`。客户端检查报价对应请求的资源、网络、金额格式、资产和收款地址。金额以代币最小单位记录，不当作 USDC 或 KITE 的显示金额。模拟凭证只由同一进程中的本地服务器识别，不是 EVM 签名。该服务器不能用于生产收款。
+
+## 与 Kite 的关系及下一步
+
+- 使用 [Kite 官方网络资料](https://docs.gokite.ai/kite-chain/1-getting-started/network-information) 的测试网 Chain ID 2368 和 [x402 V2](https://x402.org/x402-v2-launch/) 的 HTTP 头约定。此处仅测试本地协议交互，不代表任何 Kite facilitator 已支持在该网络实付。
+- 参赛前需要确认一个可验证的实际 Kite 集成。下一步先对照活动指定 [Kite x402 Hono](https://github.com/BrKDDD/kite-x402-hono) 的版本和接口，选定真实兼容路径，再录一条实跑证据；不要把本地模拟当作链上结果。
+- 提交前请自己运行 demo 和测试、读懂检查逻辑。这是可审阅的原型，不是活动提交件。
+
+## 用指定仓库实跑报价比对（无需签名）
+
+`hono_check.py` 比对 `/.well-known/x402` 和 `/v1/echo` 的真实网关响应。它会核对 6 个字段、精确换算代币最小单位，并以非零退出码报告偏差，适合放进 CI。与网关内置的单端点探针不同，这里把**公开报价与支付挑战是否一致**作为一个回归契约，而不是检测 RPC 是否在线。
+
+实跑基准：[Kite x402 Hono 0e56ec2](https://github.com/BrKDDD/kite-x402-hono/commit/0e56ec24ac58aad3256f92fbb45a168f65a1355a)。网关用真实 Hono 与 x402 中间件，facilitator 使用只返回支持能力的本地替身，验证、结算和上游请求都不会成功；该路径只取发起支付前的报价。
+
+```sh
+git clone https://github.com/BrKDDD/kite-x402-hono.git
+git -C kite-x402-hono checkout 0e56ec24ac58aad3256f92fbb45a168f65a1355a
+(cd kite-x402-hono && npm ci --ignore-scripts && npm run build)
+node hono_fixture.mjs kite-x402-hono/dist/index.js
+```
+
+另开终端，把打印出来的端口替换到命令里：
+
+```sh
+python3 hono_check.py PORT --report hono-report.json
+python3 -m unittest -v
+```
+
+已随包附上实跑报告：发现接口 HTTP 200，报价 HTTP 402，六个字段一致，Kite 测试网报价 `0.001 pieUSD`。这是可重复的网关集成证据，不是链上付款或生产验证。

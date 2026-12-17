@@ -1,0 +1,80 @@
+"""Compare the discovery and unpaid challenge of a local Kite x402 Hono gateway."""
+import argparse
+import json
+from http.client import HTTPConnection
+from pathlib import Path
+
+from x402_check import choose_terms
+
+BODY_LIMIT = 65536
+
+
+def read_get(port, path):
+    connection = HTTPConnection("127.0.0.1", port, timeout=4)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        data = response.read(BODY_LIMIT + 1)
+        if len(data) > BODY_LIMIT:
+            raise ValueError("gateway response exceeded 64 KiB")
+        return response.status, response.getheader("payment-required"), data
+    finally:
+        connection.close()
+
+
+def compare(discovery, terms):
+    if not isinstance(discovery, dict):
+        raise ValueError("discovery must be an object")
+    asset, pricing = discovery.get("asset"), discovery.get("pricing")
+    if not isinstance(asset, dict) or not isinstance(pricing, dict):
+        raise ValueError("discovery is missing asset or pricing information")
+    decimals = asset.get("decimals")
+    if type(decimals) is not int or not 0 <= decimals <= 36:
+        raise ValueError("invalid token precision")
+    amount = terms["amount"]
+    checks = {
+        "version": (discovery.get("x402Version"), 2),
+        "network": (discovery.get("network"), terms["network"]),
+        "scheme": (discovery.get("scheme"), terms["scheme"]),
+        "asset": (str(asset.get("address")).lower(), terms["asset"].lower()),
+        "pay_to": (str(pricing.get("payTo")).lower(), terms["payTo"].lower()),
+        "amount": (pricing.get("atomicAmount"), amount),
+    }
+    mismatches = [field for field, (actual, expected) in checks.items()
+                  if type(actual) is not type(expected) or actual != expected]
+    if mismatches:
+        raise ValueError("discovery/challenge differ: " + ", ".join(mismatches))
+    digits = amount.zfill(decimals + 1)
+    human = digits if not decimals else f"{digits[:-decimals]}.{digits[-decimals:]}"
+    if decimals:
+        human = human.rstrip("0").rstrip(".")
+    return {"verified_fields": list(checks), "network": terms["network"],
+            "asset_symbol_from_discovery": asset.get("symbol"),
+            "amount_atomic": amount, "amount_token_units": human}
+
+
+def check(port):
+    if not 1 <= port <= 65535:
+        raise ValueError("invalid port")
+    ds, _, discovery = read_get(port, "/.well-known/x402")
+    cs, header, _ = read_get(port, "/v1/echo")
+    if (ds, cs) != (200, 402):
+        raise ValueError(f"expected 200/402; got {ds}/{cs}")
+    _, terms = choose_terms(header, f"http://127.0.0.1:{port}/v1/echo")
+    return {"mode": "unsigned loopback probe; no payment",
+            "http_statuses": {"discovery": ds, "challenge": cs},
+            **compare(json.loads(discovery), terms)}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    try:
+        output = json.dumps(check(args.port), indent=2)
+        if args.report:
+            args.report.write_text(output + "\n", encoding="utf-8")
+        print(output)
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f"Probe failed: {exc}\n")

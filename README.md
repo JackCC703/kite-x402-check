@@ -29,14 +29,11 @@ python3 -m unittest -v
 git clone https://github.com/BrKDDD/kite-x402-hono.git
 git -C kite-x402-hono checkout 0e56ec24ac58aad3256f92fbb45a168f65a1355a
 (cd kite-x402-hono && npm ci --ignore-scripts && npm run build)
-node hono_fixture.mjs kite-x402-hono/dist/index.js
+node hono_fixture.mjs kite-x402-hono/dist/index.js --check --report hono-report.json
 ```
 
-另开终端，把打印出来的端口替换到命令里：
+一条命令会在回环地址上启动网关、运行 Python 检查并关闭网关；失败时退出码非零，不会写出新的成功报告。若只想调试网关，省略 `--check --report hono-report.json`，再将打印的端口传给 `python3 hono_check.py PORT`。
 
-```sh
-python3 hono_check.py PORT --report hono-report.json
-python3 -m unittest -v
-```
+单元测试：`python3 -m unittest -v`。要加跑真实 Hono 的成功及写报告失败路径，运行 `KITE_HONO_DIST=kite-x402-hono/dist/index.js python3 -m unittest -v`。
 
 已随包附上实跑报告：发现接口 HTTP 200，报价 HTTP 402，六个字段一致，Kite 测试网报价 `0.001 pieUSD`。这是可重复的网关集成证据，不是链上付款或生产验证。

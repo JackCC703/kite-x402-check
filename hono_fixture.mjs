@@ -1,10 +1,19 @@
 // Run the actual project's Hono gateway. Unsigned discovery and challenge only.
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { promisify } from 'node:util';
 import { createServer } from 'node:http';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-const file = process.argv[2];
-if (!file) throw new Error('Provide a path to the built Hono dist/index.js');
+const [file, mode, ...reportArgs] = process.argv.slice(2);
+const oneShot = mode === '--check';
+const validReport = reportArgs.length === 0
+  || (reportArgs.length === 2 && reportArgs[0] === '--report' && !reportArgs[1].startsWith('--'));
+if (!file || (mode !== undefined && !oneShot) || !validReport) {
+  console.error('Usage: node hono_fixture.mjs DIST_INDEX [--check [--report FILE]]');
+  process.exit(2);
+}
 const { createApp, loadConfig } = await import(pathToFileURL(resolve(file)).href);
 const config = loadConfig({
   PAY_TO: '0x1111111111111111111111111111111111111111',
@@ -33,4 +42,28 @@ const server = createServer(async (req, res) => {
     res.writeHead(500).end();
   }
 });
-server.listen(0, '127.0.0.1', () => console.log(String(server.address().port)));
+const listening = once(server, 'listening');
+server.listen(0, '127.0.0.1');
+await listening;
+const port = String(server.address().port);
+
+if (oneShot) {
+  const checker = fileURLToPath(new URL('./hono_check.py', import.meta.url));
+  try {
+    // Use an async child: the gateway and the checker run concurrently.
+    const { stdout } = await promisify(execFile)(
+      'python3', [checker, port, ...reportArgs], { timeout: 12000 },
+    );
+    process.stdout.write(stdout);
+  } catch (error) {
+    console.error(error.stderr?.trim() || `Probe failed: ${error.message}`);
+    process.exitCode = 1;
+  } finally {
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  }
+} else {
+  console.log(port);
+}

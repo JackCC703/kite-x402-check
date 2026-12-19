@@ -6,12 +6,17 @@ import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-const [file, mode, ...reportArgs] = process.argv.slice(2);
+const [file, mode, ...checkerArgs] = process.argv.slice(2);
 const oneShot = mode === '--check';
-const validReport = reportArgs.length === 0
-  || (reportArgs.length === 2 && reportArgs[0] === '--report' && !reportArgs[1].startsWith('--'));
-if (!file || (mode !== undefined && !oneShot) || !validReport) {
-  console.error('Usage: node hono_fixture.mjs DIST_INDEX [--check [--report FILE]]');
+const seenOptions = new Set();
+const validArgs = checkerArgs.length % 2 === 0 && checkerArgs.every((arg, index) => {
+  if (index % 2) return arg.length > 0 && !arg.startsWith('--');
+  if (!['--report', '--expect-token-units'].includes(arg) || seenOptions.has(arg)) return false;
+  seenOptions.add(arg);
+  return true;
+});
+if (!file || (mode !== undefined && !oneShot) || !validArgs) {
+  console.error('Usage: node hono_fixture.mjs DIST_INDEX [--check [--report FILE] [--expect-token-units DECIMAL]]');
   process.exit(2);
 }
 const { createApp, loadConfig } = await import(pathToFileURL(resolve(file)).href);
@@ -52,7 +57,7 @@ if (oneShot) {
   try {
     // Use an async child: the gateway and the checker run concurrently.
     const { stdout } = await promisify(execFile)(
-      'python3', [checker, port, ...reportArgs], { timeout: 12000 },
+      'python3', [checker, port, ...checkerArgs], { timeout: 12000 },
     );
     process.stdout.write(stdout);
   } catch (error) {

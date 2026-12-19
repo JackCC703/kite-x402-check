@@ -1,6 +1,7 @@
 """Compare the discovery and unpaid challenge of a local Kite x402 Hono gateway."""
 import argparse
 import json
+import re
 from http.client import HTTPConnection
 from pathlib import Path
 
@@ -66,13 +67,29 @@ def check(port):
             **compare(json.loads(discovery), terms)}
 
 
+def assert_expected_amount(report, expected):
+    """Compare exact token units, without floating point or a rounding context."""
+    if len(expected) > 128 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", expected):
+        raise ValueError("expected token units must be a plain decimal (max 128 characters)")
+    whole, _, fraction = expected.partition(".")
+    fraction = fraction.rstrip("0")
+    canonical = (whole.lstrip("0") or "0") + (f".{fraction}" if fraction else "")
+    actual = report["amount_token_units"]
+    if canonical != actual:
+        raise ValueError(f"expected {canonical} token units; gateway quoted {actual}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--expect-token-units", help="fail if the quote differs from this exact decimal")
     args = parser.parse_args()
     try:
-        output = json.dumps(check(args.port), indent=2)
+        report = check(args.port)
+        if args.expect_token_units is not None:
+            assert_expected_amount(report, args.expect_token_units)
+        output = json.dumps(report, indent=2)
         if args.report:
             args.report.write_text(output + "\n", encoding="utf-8")
         print(output)

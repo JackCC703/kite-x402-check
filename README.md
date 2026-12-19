@@ -29,10 +29,12 @@ python3 -m unittest -v
 git clone https://github.com/BrKDDD/kite-x402-hono.git
 git -C kite-x402-hono checkout 0e56ec24ac58aad3256f92fbb45a168f65a1355a
 (cd kite-x402-hono && npm ci --ignore-scripts && npm run build)
-node hono_fixture.mjs kite-x402-hono/dist/index.js --check --report hono-report.json
+node hono_fixture.mjs kite-x402-hono/dist/index.js --check --report hono-report.json --expect-token-units 0.001
 ```
 
 一条命令会在回环地址上启动网关、运行 Python 检查并关闭网关；失败时退出码非零，不会写出新的成功报告。若只想调试网关，省略 `--check --report hono-report.json`，再将打印的端口传给 `python3 hono_check.py PORT`。
+
+即使两个端点一致，它们也可能一起返回配错的价格。CI 可用可选参数 `--expect-token-units 0.001` 锁定预期报价（代币单位，不是美元），不一致时检查失败且不生成新报告。
 
 单元测试：`python3 -m unittest -v`。要加跑真实 Hono 的成功及写报告失败路径，运行 `KITE_HONO_DIST=kite-x402-hono/dist/index.js python3 -m unittest -v`。
 

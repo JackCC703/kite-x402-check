@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from hono_check import compare
+from hono_check import assert_expected_amount, compare
 from x402_check import TERMS
 
 
@@ -33,3 +33,15 @@ class DiscoveryConsistencyTests(unittest.TestCase):
     def test_missing_discovery_fields(self):
         with self.assertRaisesRegex(ValueError, "asset"):
             compare({}, TERMS)
+
+    def test_expected_amount_is_exact(self):
+        report = {"amount_token_units": "0.000000000000000000000000000000000001"}
+        assert_expected_amount(report, "000.0000000000000000000000000000000000010")
+        with self.assertRaisesRegex(ValueError, "gateway quoted"):
+            assert_expected_amount(report, "0.000000000000000000000000000000000002")
+
+    def test_expected_amount_rejects_non_decimal(self):
+        for value in ("1e-3", "-0.001", " 0.001", "NaN", "０.００１", "1" * 129):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "plain decimal"):
+                    assert_expected_amount({"amount_token_units": "0.001"}, value)

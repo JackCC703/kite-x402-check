@@ -16,7 +16,7 @@ python3 -m unittest -v
 ## 与 Kite 的关系及下一步
 
 - 使用 [Kite 官方网络资料](https://docs.gokite.ai/kite-chain/1-getting-started/network-information) 的测试网 Chain ID 2368 和 [x402 V2](https://x402.org/x402-v2-launch/) 的 HTTP 头约定。此处仅测试本地协议交互，不代表任何 Kite facilitator 已支持在该网络实付。
-- 参赛前需要确认一个可验证的实际 Kite 集成。下一步先对照活动指定 [Kite x402 Hono](https://github.com/BrKDDD/kite-x402-hono) 的版本和接口，选定真实兼容路径，再录一条实跑证据；不要把本地模拟当作链上结果。
+- 与活动指定 [Kite x402 Hono](https://github.com/BrKDDD/kite-x402-hono) 的网关集成可按下节复现，仅验证报价，不代表链上结果。
 - 提交前请自己运行 demo 和测试、读懂检查逻辑。这是可审阅的原型，不是活动提交件。
 
 ## 用指定仓库实跑报价比对（无需签名）
@@ -36,6 +36,14 @@ node hono_fixture.mjs kite-x402-hono/dist/index.js --check --report hono-report.
 
 即使两个端点一致，它们也可能一起返回配错的价格。CI 可用可选参数 `--expect-token-units 0.001` 锁定预期报价（代币单位，不是美元），不一致时检查失败且不生成新报告。
 
-单元测试：`python3 -m unittest -v`。要加跑真实 Hono 的成功及写报告失败路径，运行 `KITE_HONO_DIST=kite-x402-hono/dist/index.js python3 -m unittest -v`。
+### 从干净环境跑全套测试
+
+```sh
+bash scripts/verify-hono.sh
+```
+
+需要 Bash、Git、Python 3.10+、Node.js 和 npm（本次实测 Node.js 24、npm 11），并能访问 GitHub 与 npm registry。脚本在临时目录拉取并核对固定 Hono 提交，用锁文件安装依赖、构建，然后执行完整测试（包括真实 Hono 的正常报价、报价偏差和报告路径错误）。构建或测试失败都会返回非零退出码，临时目录会清理，不修改仓库里自带的报告。
+
+只跑离线单元测试用 `python3 -m unittest -v`，此时会明确跳过真实 Hono 的测试。已有对应构建产物时，可用 `KITE_HONO_DIST=/绝对路径/dist/index.js python3 -m unittest -v`。
 
 已随包附上实跑报告：发现接口 HTTP 200，报价 HTTP 402，六个字段一致，Kite 测试网报价 `0.001 pieUSD`。这是可重复的网关集成证据，不是链上付款或生产验证。

@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from hono_check import assert_expected_amount, compare
+from hono_check import assert_expected_amount, assert_expected_addresses, compare
 from x402_check import TERMS
 
 
@@ -45,3 +45,26 @@ class DiscoveryConsistencyTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "plain decimal"):
                     assert_expected_amount({"amount_token_units": "0.001"}, value)
+
+    def test_report_addresses_and_case_insensitive_expectation(self):
+        terms = dict(TERMS, asset="0x" + "aB" * 20)
+        discovery = copy.deepcopy(DISCOVERY)
+        discovery["asset"]["address"] = "0x" + "Ab" * 20
+        report = compare(discovery, terms)
+        self.assertEqual(report["asset_address"], "0x" + "ab" * 20)
+        self.assertEqual(report["pay_to"], TERMS["payTo"])
+        assert_expected_addresses(report, asset="0x" + "AB" * 20, pay_to=TERMS["payTo"])
+
+    def test_matching_surfaces_can_disagree_with_independent_addresses(self):
+        report = compare(DISCOVERY, TERMS)
+        for key, label in (("asset", "asset"), ("pay_to", "pay-to")):
+            with self.subTest(field=key):
+                with self.assertRaisesRegex(ValueError, f"expected {label} .*gateway quoted"):
+                    assert_expected_addresses(report, **{key: "0x" + "33" * 20})
+
+    def test_invalid_expected_address_rejected(self):
+        report = compare(DISCOVERY, TERMS)
+        for value in ("", "0x12", "0x" + "gg" * 20, "0x" + "12" * 21):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "0x-prefixed 20-byte"):
+                    assert_expected_addresses(report, asset=value)

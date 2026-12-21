@@ -1,6 +1,6 @@
 # Kite x402 Check
 
-为接入 Kite 生态的开发者做一个 x402 支付流程回归工具。第一版只在本机模拟，不连接钱包，不签名，不广播交易，没有真实支付或测试网集成。示例收款与代币地址都是占位符。
+为接入 Kite 生态的开发者做一个 x402 支付流程回归工具。第一版只在本机模拟，不连接钱包，不签名，不广播交易，没有真实支付或测试网集成。模拟 demo 的收款与代币地址都是占位符；下文 Hono 集成使用固定版本中的测试网代币地址和占位收款地址。
 
 ## 运行
 
@@ -29,12 +29,15 @@ python3 -m unittest -v
 git clone https://github.com/BrKDDD/kite-x402-hono.git
 git -C kite-x402-hono checkout 0e56ec24ac58aad3256f92fbb45a168f65a1355a
 (cd kite-x402-hono && npm ci --ignore-scripts && npm run build)
-node hono_fixture.mjs kite-x402-hono/dist/index.js --check --report hono-report.json --expect-token-units 0.001
+node hono_fixture.mjs kite-x402-hono/dist/index.js --check --report hono-report.json \
+  --expect-token-units 0.001 \
+  --expect-asset 0x38129cf4CE5E183eFF248F42A7D345Bb1B47621A \
+  --expect-pay-to 0x1111111111111111111111111111111111111111
 ```
 
 一条命令会在回环地址上启动网关、运行 Python 检查并关闭网关；失败时退出码非零，不会写出新的成功报告。若只想调试网关，省略 `--check --report hono-report.json`，再将打印的端口传给 `python3 hono_check.py PORT`。
 
-即使两个端点一致，它们也可能一起返回配错的价格。CI 可用可选参数 `--expect-token-units 0.001` 锁定预期报价（代币单位，不是美元），不一致时检查失败且不生成新报告。
+即使两个端点一致，它们也可能一起返回配错的价格。CI 可用可选参数 `--expect-token-units 0.001` 锁定预期报价（代币单位，不是美元），同理，`--expect-asset` 和 `--expect-pay-to` 可锁定独立提供的预期代币与收款地址（EVM 地址按字节比较，不区分十六进制大小写）；报告也记录实际比对的地址。上述地址分别源自固定 Hono 版本的 `src/networks.ts` 测试网配置和本地 fixture 的占位收款地址，不用于付款。任意预期值不一致时检查失败且不生成新报告。
 
 ### 从干净环境跑全套测试
 

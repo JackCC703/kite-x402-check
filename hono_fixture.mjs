@@ -11,12 +11,12 @@ const oneShot = mode === '--check';
 const seenOptions = new Set();
 const validArgs = checkerArgs.length % 2 === 0 && checkerArgs.every((arg, index) => {
   if (index % 2) return arg.length > 0 && !arg.startsWith('--');
-  if (!['--report', '--expect-token-units'].includes(arg) || seenOptions.has(arg)) return false;
+  if (!['--report', '--expect-token-units', '--expect-asset', '--expect-pay-to'].includes(arg) || seenOptions.has(arg)) return false;
   seenOptions.add(arg);
   return true;
 });
 if (!file || (mode !== undefined && !oneShot) || !validArgs) {
-  console.error('Usage: node hono_fixture.mjs DIST_INDEX [--check [--report FILE] [--expect-token-units DECIMAL]]');
+  console.error('Usage: node hono_fixture.mjs DIST_INDEX [--check [--report FILE] [--expect-token-units DECIMAL] [--expect-asset ADDRESS] [--expect-pay-to ADDRESS]]');
   process.exit(2);
 }
 const { createApp, loadConfig } = await import(pathToFileURL(resolve(file)).href);

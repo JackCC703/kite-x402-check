@@ -13,6 +13,8 @@
     "amount"
   ],
   "network": "eip155:2368",
+  "asset_address": "0x38129cf4ce5e183eff248f42a7d345bb1b47621a",
+  "pay_to": "0x1111111111111111111111111111111111111111",
   "asset_symbol_from_discovery": "pieUSD",
   "amount_atomic": "1000000000000000",
   "amount_token_units": "0.001"

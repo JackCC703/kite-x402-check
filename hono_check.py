@@ -50,6 +50,7 @@ def compare(discovery, terms):
     if decimals:
         human = human.rstrip("0").rstrip(".")
     return {"verified_fields": list(checks), "network": terms["network"],
+            "asset_address": terms["asset"].lower(), "pay_to": terms["payTo"].lower(),
             "asset_symbol_from_discovery": asset.get("symbol"),
             "amount_atomic": amount, "amount_token_units": human}
 
@@ -79,16 +80,33 @@ def assert_expected_amount(report, expected):
         raise ValueError(f"expected {canonical} token units; gateway quoted {actual}")
 
 
+def assert_expected_addresses(report, *, asset=None, pay_to=None):
+    """Match independently supplied EVM addresses, not names or display symbols."""
+    for field, label, expected in (
+        ("asset_address", "asset", asset), ("pay_to", "pay-to", pay_to),
+    ):
+        if expected is None:
+            continue
+        if not re.fullmatch(r"0x[0-9a-fA-F]{40}", expected):
+            raise ValueError(f"expected {label} must be a 0x-prefixed 20-byte address")
+        actual = report[field]
+        if expected.lower() != actual.lower():
+            raise ValueError(f"expected {label} {expected.lower()}; gateway quoted {actual}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--expect-token-units", help="fail if the quote differs from this exact decimal")
+    parser.add_argument("--expect-asset", help="fail if the quoted token address differs")
+    parser.add_argument("--expect-pay-to", help="fail if the quoted recipient address differs")
     args = parser.parse_args()
     try:
         report = check(args.port)
         if args.expect_token_units is not None:
             assert_expected_amount(report, args.expect_token_units)
+        assert_expected_addresses(report, asset=args.expect_asset, pay_to=args.expect_pay_to)
         output = json.dumps(report, indent=2)
         if args.report:
             args.report.write_text(output + "\n", encoding="utf-8")

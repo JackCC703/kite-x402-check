@@ -1,7 +1,9 @@
 """Compare the discovery and unpaid challenge of a local Kite x402 Hono gateway."""
 import argparse
 import json
+import os
 import re
+import tempfile
 from http.client import HTTPConnection
 from pathlib import Path
 
@@ -93,6 +95,20 @@ def assert_expected_addresses(report, *, asset=None, pay_to=None):
         if expected.lower() != actual.lower():
             raise ValueError(f"expected {label} {expected.lower()}; gateway quoted {actual}")
 
+def write_report(path, output):
+    """Publish a complete report, leaving the previous file intact on an I/O error."""
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=".x402-report-", delete=False
+        ) as stream:
+            temp_path = Path(stream.name)
+            stream.write(output + "\n")
+        os.replace(temp_path, path)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -109,7 +125,7 @@ if __name__ == "__main__":
         assert_expected_addresses(report, asset=args.expect_asset, pay_to=args.expect_pay_to)
         output = json.dumps(report, indent=2)
         if args.report:
-            args.report.write_text(output + "\n", encoding="utf-8")
+            write_report(args.report, output)
         print(output)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"Probe failed: {exc}\n")

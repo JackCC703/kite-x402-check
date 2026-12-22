@@ -1,7 +1,10 @@
 import copy
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import unittest
 
-from hono_check import assert_expected_amount, assert_expected_addresses, compare
+from hono_check import assert_expected_amount, assert_expected_addresses, compare, write_report
 from x402_check import TERMS
 
 
@@ -68,3 +71,22 @@ class DiscoveryConsistencyTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "0x-prefixed 20-byte"):
                     assert_expected_addresses(report, asset=value)
+
+class ReportPublicationTests(unittest.TestCase):
+    def test_replaces_previous_report_with_complete_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            report.write_text('{"previous": true}\n')
+            write_report(report, '{"current": true}')
+            self.assertEqual(report.read_text(), '{"current": true}\n')
+            self.assertEqual(list(Path(tmp).iterdir()), [report])
+
+    def test_failed_publish_preserves_previous_report_and_cleans_temp_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            report.write_text('{"previous": true}\n')
+            with patch("hono_check.os.replace", side_effect=OSError("simulated replace error")):
+                with self.assertRaisesRegex(OSError, "simulated replace"):
+                    write_report(report, '{"current": true}')
+            self.assertEqual(report.read_text(), '{"previous": true}\n')
+            self.assertEqual(list(Path(tmp).iterdir()), [report])

@@ -63,3 +63,15 @@ class HonoFixtureTests(unittest.TestCase):
                 self.assertIn("gateway quoted", result.stderr)
                 self.assertFalse(report.exists())
                 self.assertFalse(result.stdout)
+
+    def test_mismatched_quote_preserves_earlier_success_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            positive = self.run_probe(report, "--expect-token-units", "0.001")
+            self.assertEqual(positive.returncode, 0, positive.stderr)
+            previous = report.read_bytes()
+            negative = self.run_probe(report, "--expect-token-units", "0.002")
+            self.assertEqual(negative.returncode, 1, negative.stderr)
+            self.assertFalse(negative.stdout)
+            self.assertEqual(report.read_bytes(), previous)
+            self.assertEqual(list(Path(tmp).iterdir()), [report])

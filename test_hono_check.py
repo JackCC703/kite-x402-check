@@ -1,11 +1,17 @@
 import copy
+import json
+import subprocess
+import sys
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 import unittest
 
-from hono_check import assert_expected_amount, assert_expected_addresses, compare, write_report
-from x402_check import TERMS
+from hono_check import assert_expected_amount, assert_expected_addresses, compare, read_get, write_report
+from x402_check import TERMS, encode
 
 
 TERMS = dict(TERMS, amount="1000000000000000")
@@ -90,3 +96,73 @@ class ReportPublicationTests(unittest.TestCase):
                     write_report(report, '{"current": true}')
             self.assertEqual(report.read_text(), '{"previous": true}\n')
             self.assertEqual(list(Path(tmp).iterdir()), [report])
+
+
+@contextmanager
+def malformed_gateway(mode):
+    """Serve a well-formed quote inside a deliberately broken HTTP response."""
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            discovery = self.path == "/.well-known/x402"
+            body = json.dumps(DISCOVERY if discovery else {}).encode()
+            self.send_response(200 if discovery else 402)
+            if not discovery:
+                endpoint = f"http://127.0.0.1:{self.server.server_port}/v1/echo"
+                self.send_header("PAYMENT-REQUIRED", encode({
+                    "x402Version": 2, "resource": {"url": endpoint}, "accepts": [TERMS],
+                }))
+            if discovery and mode in ("chunked", "valid-chunked"):
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                # The payload is complete JSON, but the terminating chunk is absent.
+                self.wfile.write(f"{len(body):x}\r\n".encode() + body + b"\r\n")
+                if mode == "valid-chunked":
+                    self.wfile.write(b"0\r\n\r\n")
+            else:
+                truncated = mode == ("discovery" if discovery else "challenge")
+                self.send_header("Content-Length", str(len(body) + (10 if truncated else 0)))
+                self.end_headers()
+                self.wfile.write(body)
+            self.close_connection = True
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        thread.start()
+        try:
+            yield server.server_port
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+class HTTPResponseIntegrityTests(unittest.TestCase):
+    def test_truncated_discovery_or_challenge_fails_without_overwriting_report(self):
+        for mode in ("discovery", "challenge"):
+            with self.subTest(mode=mode), malformed_gateway(mode) as port, tempfile.TemporaryDirectory() as tmp:
+                report = Path(tmp) / "report.json"
+                previous = b'{"previous": true}\n'
+                report.write_bytes(previous)
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("hono_check.py")),
+                     str(port), "--report", str(report)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("truncated gateway response", result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(report.read_bytes(), previous)
+
+    def test_incomplete_chunked_response_reports_clean_failure(self):
+        with malformed_gateway("chunked") as port:
+            with self.assertRaisesRegex(ValueError, "truncated gateway response"):
+                read_get(port, "/.well-known/x402")
+
+
+    def test_complete_chunked_response_is_accepted(self):
+        with malformed_gateway("valid-chunked") as port:
+            status, _, body = read_get(port, "/.well-known/x402")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), DISCOVERY)

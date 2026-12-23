@@ -35,7 +35,7 @@ node hono_fixture.mjs kite-x402-hono/dist/index.js --check --report hono-report.
   --expect-pay-to 0x1111111111111111111111111111111111111111
 ```
 
-一条命令会在回环地址上启动网关、运行 Python 检查并关闭网关；失败时退出码非零，不会写出新的成功报告。若只想调试网关，省略 `--check --report hono-report.json`，再将打印的端口传给 `python3 hono_check.py PORT`。
+一条命令会在回环地址上启动网关、运行 Python 检查并关闭网关；失败时退出码非零，不会写出新的成功报告。HTTP 响应若在声明的 Content-Length 或分块编码结束之前截断，即使已读到的 JSON 恰好完整，也会拒绝此次报价。若只想调试网关，省略 `--check --report hono-report.json`，再将打印的端口传给 `python3 hono_check.py PORT`。
 
 即使两个端点一致，它们也可能一起返回配错的价格。CI 可用可选参数 `--expect-token-units 0.001` 锁定预期报价（代币单位，不是美元），同理，`--expect-asset` 和 `--expect-pay-to` 可锁定独立提供的预期代币与收款地址（EVM 地址按字节比较，不区分十六进制大小写）；报告也记录实际比对的地址。上述地址分别源自固定 Hono 版本的 `src/networks.ts` 测试网配置和本地 fixture 的占位收款地址，不用于付款。任意预期值不一致时检查失败且不生成新报告。报告先完整写入同目录临时文件，再替换目标。检查或写入失败会保留上一次的报告；CI 应先确认本次退出码为 0，再读取文件，不要将旧报告当作本次结果。
 

@@ -4,7 +4,7 @@ import json
 import os
 import re
 import tempfile
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException, IncompleteRead
 from pathlib import Path
 
 from x402_check import choose_terms
@@ -17,10 +17,18 @@ def read_get(port, path):
     try:
         connection.request("GET", path)
         response = connection.getresponse()
+        # Bounded reads may silently return short Content-Length bodies at EOF.
+        expected_length = response.length
         data = response.read(BODY_LIMIT + 1)
         if len(data) > BODY_LIMIT:
             raise ValueError("gateway response exceeded 64 KiB")
+        if expected_length is not None and len(data) != expected_length:
+            raise ValueError(f"truncated gateway response at {path}")
         return response.status, response.getheader("payment-required"), data
+    except IncompleteRead as exc:
+        raise ValueError(f"truncated gateway response at {path}") from exc
+    except HTTPException as exc:
+        raise ValueError(f"invalid gateway HTTP response at {path}") from exc
     finally:
         connection.close()
 

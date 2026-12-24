@@ -1,3 +1,4 @@
+import base64
 import copy
 import json
 import subprocess
@@ -100,7 +101,7 @@ class ReportPublicationTests(unittest.TestCase):
 
 @contextmanager
 def malformed_gateway(mode):
-    """Serve a well-formed quote inside a deliberately broken HTTP response."""
+    """Serve a malformed response or quote."""
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
@@ -108,12 +109,17 @@ def malformed_gateway(mode):
         def do_GET(self):
             discovery = self.path == "/.well-known/x402"
             body = json.dumps(DISCOVERY if discovery else {}).encode()
+            if discovery and mode == "duplicate-discovery":
+                body = body.replace(b'"atomicAmount":', b'"atomicAmount": "900", "atomicAmount":')
             self.send_response(200 if discovery else 402)
             if not discovery:
                 endpoint = f"http://127.0.0.1:{self.server.server_port}/v1/echo"
-                self.send_header("PAYMENT-REQUIRED", encode({
-                    "x402Version": 2, "resource": {"url": endpoint}, "accepts": [TERMS],
-                }))
+                payload = {"x402Version": 2, "resource": {"url": endpoint}, "accepts": [TERMS]}
+                header = encode(payload)
+                if mode == "duplicate-challenge":
+                    raw = json.dumps(payload).replace('"amount":', '"amount": "900", "amount":')
+                    header = base64.b64encode(raw.encode()).decode()
+                self.send_header("PAYMENT-REQUIRED", header)
             if discovery and mode in ("chunked", "valid-chunked"):
                 self.send_header("Transfer-Encoding", "chunked")
                 self.end_headers()
@@ -166,3 +172,21 @@ class HTTPResponseIntegrityTests(unittest.TestCase):
             status, _, body = read_get(port, "/.well-known/x402")
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body), DISCOVERY)
+
+
+class AmbiguousQuoteTests(unittest.TestCase):
+    def test_duplicate_nested_quote_fields_fail_without_replacing_report(self):
+        for mode in ("duplicate-discovery", "duplicate-challenge"):
+            with self.subTest(mode=mode), malformed_gateway(mode) as port, tempfile.TemporaryDirectory() as tmp:
+                report = Path(tmp) / "report.json"
+                previous = b'{"previous": true}\n'
+                report.write_bytes(previous)
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("hono_check.py")),
+                     str(port), "--report", str(report)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("duplicate JSON member", result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(report.read_bytes(), previous)

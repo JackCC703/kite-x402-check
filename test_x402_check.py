@@ -1,3 +1,4 @@
+import base64
 import unittest
 
 from x402_check import NETWORK, TERMS, choose_terms, decode, encode, simulate
@@ -52,3 +53,11 @@ class X402Tests(unittest.TestCase):
         for value in (None, "%%%", "A" * 8193, encode([1, 2])):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 decode(value)
+
+
+    def test_duplicate_decoded_header_member_is_rejected(self):
+        # Escaped keys decode to the same JSON member name.
+        raw = br'{"x402Version":2,"x402Versi\u006fn":2}'
+        header = base64.b64encode(raw).decode()
+        with self.assertRaisesRegex(ValueError, "duplicate JSON member"):
+            decode(header)

@@ -25,12 +25,34 @@ def encode(obj):
     return base64.b64encode(json.dumps(obj, separators=(",", ":")).encode()).decode()
 
 
+class DuplicateJSONMember(ValueError):
+    """A JSON object contains more than one value for the same member."""
+
+
+def unique_json_loads(data):
+    """Do not silently collapse ambiguous objects, including nested objects."""
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise DuplicateJSONMember("duplicate JSON member")
+            result[key] = value
+        return result
+
+    try:
+        return json.loads(data, object_pairs_hook=unique_pairs)
+    except RecursionError as exc:
+        raise ValueError("JSON nesting too deep") from exc
+
+
 def decode(header):
     if not header or len(header) > 8192:
         raise ValueError("missing or oversized x402 header")
     try:
-        obj = json.loads(base64.b64decode(header, validate=True).decode("utf-8"))
-    except (ValueError, binascii.Error, RecursionError) as exc:
+        obj = unique_json_loads(base64.b64decode(header, validate=True).decode("utf-8"))
+    except DuplicateJSONMember:
+        raise
+    except (ValueError, binascii.Error) as exc:
         raise ValueError("invalid x402 header encoding") from exc
     if not isinstance(obj, dict):
         raise ValueError("x402 header must contain a JSON object")

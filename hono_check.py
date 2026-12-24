@@ -7,7 +7,7 @@ import tempfile
 from http.client import HTTPConnection, HTTPException, IncompleteRead
 from pathlib import Path
 
-from x402_check import choose_terms
+from x402_check import choose_terms, unique_json_loads
 
 BODY_LIMIT = 65536
 
@@ -75,7 +75,7 @@ def check(port):
     _, terms = choose_terms(header, f"http://127.0.0.1:{port}/v1/echo")
     return {"mode": "unsigned loopback probe; no payment",
             "http_statuses": {"discovery": ds, "challenge": cs},
-            **compare(json.loads(discovery), terms)}
+            **compare(unique_json_loads(discovery), terms)}
 
 
 def assert_expected_amount(report, expected):

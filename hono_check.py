@@ -17,8 +17,21 @@ def read_get(port, path):
     try:
         connection.request("GET", path)
         response = connection.getresponse()
+        # Inspect raw framing headers before http.client normalizes them.
+        # This local probe supports close-delimited, single-length, or chunked bodies.
+        lengths = response.headers.get_all("Content-Length", [])
+        encodings = response.headers.get_all("Transfer-Encoding", [])
+        if (len(lengths) > 1
+                or (lengths and (not re.fullmatch(r"[0-9]+", lengths[0].strip(" \t"))
+                                 or response.length is None))
+                or (encodings and (lengths or len(encodings) != 1
+                                   or encodings[0].strip(" \t").lower() != "chunked"
+                                   or not response.chunked))):
+            raise ValueError(f"invalid gateway HTTP framing at {path}")
         # Bounded reads may silently return short Content-Length bodies at EOF.
         expected_length = response.length
+        if expected_length is not None and expected_length > BODY_LIMIT:
+            raise ValueError("gateway response exceeded 64 KiB")
         data = response.read(BODY_LIMIT + 1)
         if len(data) > BODY_LIMIT:
             raise ValueError("gateway response exceeded 64 KiB")

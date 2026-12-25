@@ -120,16 +120,27 @@ def malformed_gateway(mode):
                     raw = json.dumps(payload).replace('"amount":', '"amount": "900", "amount":')
                     header = base64.b64encode(raw.encode()).decode()
                 self.send_header("PAYMENT-REQUIRED", header)
-            if discovery and mode in ("chunked", "valid-chunked"):
+            if discovery and mode in ("chunked", "valid-chunked", "chunked-with-length"):
                 self.send_header("Transfer-Encoding", "chunked")
+                if mode == "chunked-with-length":
+                    self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 # The payload is complete JSON, but the terminating chunk is absent.
                 self.wfile.write(f"{len(body):x}\r\n".encode() + body + b"\r\n")
-                if mode == "valid-chunked":
+                if mode != "chunked":
                     self.wfile.write(b"0\r\n\r\n")
             else:
                 truncated = mode == ("discovery" if discovery else "challenge")
-                self.send_header("Content-Length", str(len(body) + (10 if truncated else 0)))
+                if not discovery and mode == "unsupported-transfer":
+                    self.send_header("Transfer-Encoding", "gzip")
+                elif discovery and mode == "invalid-length":
+                    self.send_header("Content-Length", f"+{len(body)}")
+                elif discovery and mode == "unparseable-length":
+                    self.send_header("Content-Length", "9" * 5000)
+                else:
+                    self.send_header("Content-Length", str(len(body) + (10 if truncated else 0)))
+                if discovery and mode == "conflicting-length":
+                    self.send_header("Content-Length", str(len(body) + 10))
                 self.end_headers()
                 self.wfile.write(body)
             self.close_connection = True
@@ -158,6 +169,26 @@ class HTTPResponseIntegrityTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("truncated gateway response", result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(report.read_bytes(), previous)
+
+    def test_ambiguous_framing_fails_without_overwriting_report(self):
+        for mode in ("conflicting-length", "invalid-length", "unparseable-length",
+                     "chunked-with-length", "unsupported-transfer"):
+            with self.subTest(mode=mode), malformed_gateway(mode) as port, tempfile.TemporaryDirectory() as tmp:
+                report = Path(tmp) / "report.json"
+                previous = b'{"previous": true}\n'
+                report.write_bytes(previous)
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("hono_check.py")),
+                     str(port), "--report", str(report)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                if mode == "unparseable-length":
+                    self.assertRegex(result.stderr, "invalid gateway HTTP framing|gateway response exceeded 64 KiB")
+                else:
+                    self.assertIn("invalid gateway HTTP framing", result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(report.read_bytes(), previous)
 

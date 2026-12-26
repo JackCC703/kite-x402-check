@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 
 NETWORK = "eip155:2368"
+UINT256_EXCLUSIVE = 1 << 256
 TERMS = {
     "scheme": "exact",
     "network": NETWORK,
@@ -77,6 +78,10 @@ def choose_terms(header, endpoint):
         amount = offer.get("amount")
         if not isinstance(amount, str) or not re.fullmatch(r"[1-9][0-9]{0,77}", amount):
             raise ValueError("amount must be a positive integer string")
+        # A 78-digit decimal can still exceed the ERC-20 atomic amount range.
+        # Parse only after the bounded, canonical decimal check above.
+        if int(amount) >= UINT256_EXCLUSIVE:
+            raise ValueError("amount exceeds uint256 range")
         for field in ("payTo", "asset"):
             value = offer.get(field)
             if not isinstance(value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", value):

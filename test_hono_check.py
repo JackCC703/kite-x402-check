@@ -108,13 +108,18 @@ def malformed_gateway(mode):
 
         def do_GET(self):
             discovery = self.path == "/.well-known/x402"
-            body = json.dumps(DISCOVERY if discovery else {}).encode()
+            quote = copy.deepcopy(DISCOVERY)
+            terms = dict(TERMS)
+            if mode == "uint256-overflow":
+                terms["amount"] = str(1 << 256)
+                quote["pricing"]["atomicAmount"] = terms["amount"]
+            body = json.dumps(quote if discovery else {}).encode()
             if discovery and mode == "duplicate-discovery":
                 body = body.replace(b'"atomicAmount":', b'"atomicAmount": "900", "atomicAmount":')
             self.send_response(200 if discovery else 402)
             if not discovery:
                 endpoint = f"http://127.0.0.1:{self.server.server_port}/v1/echo"
-                payload = {"x402Version": 2, "resource": {"url": endpoint}, "accepts": [TERMS]}
+                payload = {"x402Version": 2, "resource": {"url": endpoint}, "accepts": [terms]}
                 header = encode(payload)
                 if mode == "duplicate-challenge":
                     raw = json.dumps(payload).replace('"amount":', '"amount": "900", "amount":')
@@ -221,3 +226,18 @@ class AmbiguousQuoteTests(unittest.TestCase):
                 self.assertIn("duplicate JSON member", result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(report.read_bytes(), previous)
+
+    def test_matching_out_of_range_quote_fails_without_replacing_report(self):
+        with malformed_gateway("uint256-overflow") as port, tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            previous = b'{"previous": true}\n'
+            report.write_bytes(previous)
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("hono_check.py")),
+                 str(port), "--report", str(report)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("amount exceeds uint256", result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(report.read_bytes(), previous)

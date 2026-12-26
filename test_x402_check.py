@@ -31,6 +31,15 @@ class X402Tests(unittest.TestCase):
             with self.subTest(amount=amount), self.assertRaisesRegex(ValueError, "amount"):
                 choose_terms(challenge(dict(TERMS, amount=amount)), URL)
 
+    def test_accepts_uint256_max_amount(self):
+        amount = str((1 << 256) - 1)
+        self.assertEqual(choose_terms(challenge(dict(TERMS, amount=amount)), URL)[1]["amount"], amount)
+
+    def test_rejects_uint256_overflow_amount(self):
+        for amount in (str(1 << 256), "9" * 78):
+            with self.subTest(amount=amount), self.assertRaisesRegex(ValueError, "amount.*uint256"):
+                choose_terms(challenge(dict(TERMS, amount=amount)), URL)
+
     def test_rejects_bad_addresses(self):
         for field in ("asset", "payTo"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
